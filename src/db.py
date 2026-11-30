@@ -526,11 +526,10 @@ async def select_skill_resolutions(
 
 
 async def select_skill_lexicon_matches(
-    conn: AsyncConnection, data: Sequence[str]
-) -> dict[str, str]:
-    """Normalized name -> canonical skill with nearly the same spelling."""
+    conn: AsyncConnection, data: Sequence[str], *, similarity: float = 0.75
+) -> Sequence[RowMapping]:
     if not data:
-        return {}
+        return []
 
     q = (
         sa.values(sa.column('s_norm', sa.Text), name='q')
@@ -553,18 +552,17 @@ async def select_skill_lexicon_matches(
             SkillLexicon.status.is_(None),
             ~has_mark,
             same_stems,
-            trgm_similar >= 0.75,
+            trgm_similar >= similarity,
         )
         .order_by(trgm_similar.desc())
         .limit(1)
         .lateral()
     )
 
-    rows = await select_all(
+    return await select_all(
         conn,
         stmt=sa.select(q.c.s_norm, lat.c.skill_name).select_from(q).join(lat, sa.true()),
     )
-    return {row['s_norm']: row['skill_name'] for row in rows}
 
 
 async def insert_skill_lexicon(
@@ -759,6 +757,39 @@ async def select_canonical_skill_names(conn: AsyncConnection) -> list[str]:
     return [row['skill_name'] for row in rows]
 
 
+async def select_similar_canonical_skills(
+    conn: AsyncConnection,
+    skill_name_norm: str,
+    vector: Sequence[float],
+    spelling_limit: int = 3,
+    meaning_limit: int = 5,
+    exclude: Sequence[str] = (),
+) -> list[str]:
+    is_canonical = sa.and_(
+        SkillLexicon.status.is_(None), SkillLexicon.skill_name.not_in(exclude)
+    )
+    # both directions
+    spelling = func.greatest(
+        func.word_similarity(skill_name_norm, SkillLexicon.skill_name_norm),
+        func.word_similarity(SkillLexicon.skill_name_norm, skill_name_norm),
+    )
+    by_spelling = (
+        sa.select(SkillLexicon.skill_name)
+        .where(is_canonical)
+        .order_by(spelling.desc(), SkillLexicon.skill_name)
+        .limit(spelling_limit)
+    )
+    by_meaning = (
+        sa.select(SkillLexicon.skill_name)
+        .where(is_canonical, SkillLexicon.expanded_vector.is_not(None))
+        .order_by(SkillLexicon.expanded_vector.cosine_distance(vector))
+        .limit(meaning_limit)
+    )
+
+    rows = await select_all(conn, stmt=sa.union(by_spelling, by_meaning))
+    return sorted(row['skill_name'] for row in rows)
+
+
 async def select_skill_by_norm(conn: AsyncConnection, norm: str) -> LexiconSkill | None:
     row = await select_one(
         conn,
@@ -790,6 +821,19 @@ async def select_skill_by_norm(conn: AsyncConnection, norm: str) -> LexiconSkill
         return LexiconSkill(skill_name=row['alias_name'], status=None, is_rejected=True)
 
     return LexiconSkill(skill_name=row['skill_name'], status=row['status'])
+
+
+async def select_skill_by_norm_or_similar(
+    conn: AsyncConnection, norm: str
+) -> LexiconSkill | None:
+    row = await select_skill_by_norm(conn, norm)
+    if row:
+        return row
+
+    rows = await select_skill_lexicon_matches(conn, [norm])
+    if rows:
+        return LexiconSkill(skill_name=rows[0]['skill_name'], status=None)
+    return None
 
 
 SKILL_LEXICON_LOCK = 7_402_001

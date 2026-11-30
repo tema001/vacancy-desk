@@ -98,10 +98,18 @@ async def request_extracts(
     prompt: PromptClient, rows: Sequence[RowMapping]
 ) -> dict[str, str]:
     # vacancy_id -> raw LLM response, kept only in memory
+    if not rows:
+        return {}
+
+    # the first request writes the prompt cache alone, the rest read it in parallel
+    first_row = rows[0]
+    print(f'request 1/{len(rows)}: {first_row["id"]}')
+    responses = {first_row['id']: await request_extract(prompt, first_row)}
+
     semaphore = asyncio.Semaphore(CONCURRENCY)
     tasks = {}
     async with asyncio.TaskGroup() as tg:
-        for i, row in enumerate(rows, start=1):
+        for i, row in enumerate(rows[1:], start=2):
             await semaphore.acquire()
 
             print(f'request {i}/{len(rows)}: {row["id"]}')
@@ -110,7 +118,9 @@ async def request_extracts(
 
             tasks[row['id']] = task
 
-    return {vacancy_id: task.result() for vacancy_id, task in tasks.items()}
+    for vacancy_id, task in tasks.items():
+        responses[vacancy_id] = task.result()
+    return responses
 
 
 async def main() -> None:

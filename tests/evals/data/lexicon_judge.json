@@ -17,6 +17,7 @@
   {"skill_name": "Idempotency", "verdict": "new", "canonical": "Idempotency", "titles": ["Junior Python Developer", "Lead Backend / Integrations Engineer (Python, FastAPI, Postgres)", "Middle Python Engineer"]},
   {"skill_name": "Capital markets", "verdict": "rejected", "canonical": null, "titles": ["Senior Python Developer with AWS"]},
   {"skill_name": "top_p", "verdict": "rejected", "canonical": null, "titles": ["Senior Python Engineer (MCP / Prompting)"]},
+  {"skill_name": "GCP", "verdict": "alias", "canonical": "Google Cloud Platform", "titles": ["AI Backend with Python", "Backend Developer (Python / .NET)", "Full-Stack Engineer — Python and Data Systems"]},
   {"skill_name": "pgvector", "verdict": "new", "canonical": "pgvector", "titles": ["AI Agents Engineer", "Python Developer (Middle/Senior) AI-Powered Products", "Senior Backend Engineer (Go), generative image and video, AI product"]},
   {"skill_name": "CCXT", "verdict": "new", "canonical": "CCXT", "titles": ["Senior Python Backend Developer"]},
   {"skill_name": "Chunking", "verdict": "new", "canonical": "Chunking", "titles": ["Middle Python Developer (ML)"]},
@@ -28,5 +29,14 @@
   {"skill_name": "Affiliate marketing", "verdict": "rejected", "canonical": null, "titles": ["AI Engineer (Trustpilot or Reddit Automation)"]},
   {"skill_name": "Metadata enrichment", "verdict": "rejected", "canonical": null, "titles": ["Middle Python Developer (ML)"]},
   {"skill_name": "Web application architecture", "verdict": "rejected", "canonical": null, "titles": ["Middle Python Full Stack Developer"]},
-  {"skill_name": "Microservices architecture", "verdict": "alias", "canonical": "Microservices", "titles": ["Python Developer with AI", "Senior Backend Engineer", "Senior Python Developer (FinTech)"]}
+  {"skill_name": "Microservices architecture", "verdict": "alias", "canonical": "Microservices", "titles": ["Python Developer with AI", "Senior Backend Engineer", "Senior Python Developer (FinTech)"]},
+  {"skill_name": "RAG", "verdict": "alias", "canonical": "Retrieval-augmented generation", "titles": ["AI Agents Engineer", "AI Backend with Python", "AI-first Python Back-end Engineer"]},
+  {"skill_name": "Vector stores", "verdict": "alias", "canonical": "Vector databases", "titles": ["AI Backend Engineer (Python, Agentic AI)", "Trainee/Junior AI Specialist (Python)"]},
+  {"skill_name": "Tailwind", "verdict": "alias", "canonical": "Tailwind CSS", "titles": ["Junior Python Full-Stack Developer"]},
+  {"skill_name": "SQL database", "verdict": "alias", "canonical": "Relational database", "titles": []},
+  {"skill_name": "Data structures and algorithms", "verdict": "rejected", "canonical": null, "titles": ["Senior Backend Engineer (Python) / LUN App", "Senior Quant Developer (Python), Warsaw, hybrid", "Staff Backend Engineer (Python)"]},
+  {"skill_name": "Cloud providers", "verdict": "rejected", "canonical": null, "titles": []},
+  {"skill_name": "Performance optimization", "verdict": "rejected", "canonical": null, "titles": ["AI Backend with Python", "Principal Backend Engineer (Python / AI)", "Senior AI Builder (Python)"]},
+  {"skill_name": "CORS", "verdict": "new", "canonical": "CORS", "titles": ["Senior Python Engineer"]},
+  {"skill_name": "Backpressure", "verdict": "new", "canonical": "Backpressure", "titles": ["Senior Backend Developer (Nest.js) with Odds88 intergration expertise"]}
 ]

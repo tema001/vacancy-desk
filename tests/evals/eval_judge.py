@@ -3,19 +3,19 @@ import json
 from pathlib import Path
 from typing import TypedDict
 
-import src.db as db
+# import src.db as db
 from langfuse import propagate_attributes
 from langfuse.model import PromptClient
 from pydantic import ValidationError
 from src.shared.resources import resources
 from src.shared.utils import JSON_TEXT, LOW_REASONING, openai_input
 from src.types import JudgeItem, JudgeVerdict, LexiconJudge
-from src.utils import validate_judge_items
+from src.utils import select_similar_skills_for_candidates, validate_judge_items
 
 DATASET_PATH = Path(__file__).resolve().parent / 'data' / 'lexicon_judge.json'
 PROMPT_NAME = 'lexicon-judge'
 PROMPT_LABEL = 'experimental'
-BATCH_SIZE = 10
+BATCH_SIZE = 15
 CONCURRENCY = 3
 
 
@@ -30,12 +30,23 @@ async def request_judge(
     prompt: PromptClient,
     batch: list[str],
     titles: dict[str, list[str]],
-    canonical_skills: list[str],
+    similar: dict[str, list[str]],
 ) -> str:
-    candidates = [{'skill_name': name, 'titles': titles.get(name, [])} for name in batch]
-    compiled_prompt = prompt.compile(
-        candidates=candidates, canonical_skills=canonical_skills
-    )
+    # candidates = [
+    #     {'skill_name': name, 'titles': titles.get(name, [])} for name in batch
+    # ]
+    # compiled_prompt = prompt.compile(
+    #     candidates=candidates, canonical_skills=canonical_skills
+    # )
+    candidates = [
+        {
+            'skill_name': name,
+            'titles': titles.get(name, []),
+            'similar_skills': similar[name],
+        }
+        for name in batch
+    ]
+    compiled_prompt = prompt.compile(candidates=candidates)
     with propagate_attributes(prompt=prompt, trace_name=f'{prompt.name}-eval'):
         resp = await resources.llm.responses.create(
             model=prompt.config['model'],
@@ -50,24 +61,29 @@ async def request_judges(
     prompt: PromptClient,
     names: list[str],
     titles: dict[str, list[str]],
-    canonical_skills: list[str],
+    similar: dict[str, list[str]],
 ) -> list[str]:
-    # candidates go in batches of BATCH_SIZE, as in process_lexicon_judging
     batches = [names[i : i + BATCH_SIZE] for i in range(0, len(names), BATCH_SIZE)]
-    semaphore = asyncio.Semaphore(CONCURRENCY)
+    if not batches:
+        return []
 
+    # the first request writes the prompt cache alone, the rest read it in parallel
+    print(f'request 1/{len(batches)}: {len(batches[0])} candidates')
+    first_response = await request_judge(prompt, batches[0], titles, similar)
+
+    semaphore = asyncio.Semaphore(CONCURRENCY)
     tasks = []
     async with asyncio.TaskGroup() as tg:
-        for i, batch in enumerate(batches, start=1):
+        for i, batch in enumerate(batches[1:], start=2):
             await semaphore.acquire()
 
             print(f'request {i}/{len(batches)}: {len(batch)} candidates')
-            task = tg.create_task(request_judge(prompt, batch, titles, canonical_skills))
+            task = tg.create_task(request_judge(prompt, batch, titles, similar))
             task.add_done_callback(lambda _: semaphore.release())
 
             tasks.append(task)
 
-    return [task.result() for task in tasks]
+    return [first_response] + [task.result() for task in tasks]
 
 
 def parse_verdicts(responses: list[str], names: list[str]) -> list[JudgeItem]:
@@ -90,6 +106,19 @@ def format_verdict(verdict: str | None, canonical: str | None) -> str:
     if canonical is None:
         return verdict
     return f'{verdict} -> {canonical}'
+
+
+def evaluate_retrieval(cases: list[JudgeCase], similar: dict[str, list[str]]) -> float:
+    # the judge can pick an alias only from the similar skills of that candidate
+    alias_cases = [case for case in cases if case['verdict'] == JudgeVerdict.alias]
+    found = 0
+    for case in alias_cases:
+        if case['canonical'] in similar[case['skill_name']]:
+            found += 1
+        else:
+            print(f'{case["skill_name"]}: {case["canonical"]} is not in similar skills')
+            print(f'  similar: {", ".join(similar[case["skill_name"]])}')
+    return found / len(alias_cases) if alias_cases else 0.0
 
 
 def evaluate(cases: list[JudgeCase], verdicts: list[JudgeItem]) -> dict[str, float]:
@@ -140,8 +169,8 @@ async def main() -> None:
         names = [case['skill_name'] for case in cases]
         titles = {case['skill_name']: case['titles'] for case in cases}
 
-        async with resources.engine.connect() as conn:
-            canonical_skills = await db.select_canonical_skill_names(conn)
+        # async with resources.engine.connect() as conn:
+        #     canonical_skills = await db.select_canonical_skill_names(conn)
 
         # hide the candidates and the names expected as "new",
         # otherwise the judge finds them in the canonical list
@@ -149,18 +178,21 @@ async def main() -> None:
         for case in cases:
             if case['verdict'] == JudgeVerdict.new and case['canonical']:
                 hidden.add(case['canonical'])
-        canonical_skills = [name for name in canonical_skills if name not in hidden]
+        # canonical_skills = [name for name in canonical_skills if name not in hidden]
+        similar = await select_similar_skills_for_candidates(names, exclude=list(hidden))
 
         prompt = resources.langfuse.get_prompt(PROMPT_NAME, label=PROMPT_LABEL)
         print(f'prompt: {prompt.name} v{prompt.version} ({PROMPT_LABEL})')
 
-        responses = await request_judges(prompt, names, titles, canonical_skills)
+        responses = await request_judges(prompt, names, titles, similar)
     finally:
         await resources.stop()
 
     print()
     verdicts = parse_verdicts(responses, names)
     scores = evaluate(cases, verdicts)
+    print()
+    scores['alias_retrieval_recall'] = evaluate_retrieval(cases, similar)
 
     print()
     print(f'{len(cases)} candidates, {len(verdicts)} valid verdicts')
