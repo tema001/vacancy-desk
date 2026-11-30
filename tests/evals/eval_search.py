@@ -12,9 +12,10 @@ from typing import Any, TypedDict
 from zoneinfo import ZoneInfo
 
 import tests.evals.db as evals_db
-from langfuse import Evaluation, propagate_attributes
+from langfuse import Evaluation
 from src.scoring import rank_bm25, rrf
 from src.shared.resources import resources
+from src.shared.utils import embed_texts
 
 QUERIES_PATH = Path(__file__).resolve().parent / 'data' / 'queries.json'
 LANGFUSE_DATASET = 'search-eval'
@@ -87,14 +88,8 @@ async def rank_query(
     text = query.strip()
     keywords = set(re.findall(evals_db.TOKEN_RE, text.lower()))
 
-    model = resources.config['llm']['embedding_model']
-    with propagate_attributes(trace_name='search-text-embed'):
-        resp = await resources.llm.embeddings.create(
-            model=model,
-            input=text,
-            dimensions=1536,
-        )
-    embed_query = resp.data[0].embedding
+    by_index = await embed_texts([text], trace_name='search-text-embed')
+    embed_query = by_index[0]
 
     async with resources.engine.connect() as conn:
         bm_rows = await evals_db.select_vacancies_for_bm25_eval(

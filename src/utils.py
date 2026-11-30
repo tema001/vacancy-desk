@@ -1,7 +1,7 @@
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from datetime import date
 from typing import Any
@@ -29,6 +29,7 @@ from src.shared.utils import (
     JSON_TEXT,
     LOW_REASONING,
     dt_now,
+    embed_texts,
     normalize_skill_name,
     openai_input,
 )
@@ -291,7 +292,8 @@ async def _sync_skills_into_lexicon[T: SkillExtract](
     known = await db.select_skill_resolutions(conn, data=list(extracted_skills))
     unknown = [norm for norm in extracted_skills if norm not in known]
 
-    similar = await db.select_skill_lexicon_matches(conn, data=unknown)
+    rows = await db.select_skill_lexicon_matches(conn, data=unknown)
+    similar = {row['s_norm']: row['skill_name'] for row in rows}
     new = {
         norm: extracted_skills[norm].canonical for norm in unknown if norm not in similar
     }
@@ -564,9 +566,9 @@ async def _alias_pending_skill(
 async def _accept_pending_skill(
     conn: AsyncConnection, original_name: str, canonical: str
 ) -> bool:
-    row = await db.select_skill_by_norm(conn, normalize_skill_name(canonical))
-    # canonical name is not exists, rename original name to canonical
-    # and create new alias for original skill name
+    # row = await db.select_skill_by_norm(conn, normalize_skill_name(canonical))
+    # the judge already normalized the name, so a near spelling is the same skill
+    row = await db.select_skill_by_norm_or_similar(conn, normalize_skill_name(canonical))
     if row is None:
         await db.accept_pending_skill_lexicon(conn, original_name, new_name=canonical)
         await db.insert_skill_alias(
@@ -641,6 +643,21 @@ async def apply_judge_verdicts(conn: AsyncConnection, pending: list[JudgeItem]) 
     return applied
 
 
+async def select_similar_skills_for_candidates(
+    names: Sequence[str], exclude: Sequence[str] = ()
+) -> dict[str, list[str]]:
+    # candidate name -> nearest canonical skills by spelling and by meaning
+    by_index = await embed_texts(names, trace_name='skill-name-embed')
+
+    similar = {}
+    async with resources.engine.connect() as conn:
+        for i, name in enumerate(names):
+            similar[name] = await db.select_similar_canonical_skills(
+                conn, normalize_skill_name(name), by_index[i], exclude=exclude
+            )
+    return similar
+
+
 async def process_lexicon_judging() -> None:
     prompt = resources.get_prompt('lexicon-judge')
     limit = 10
@@ -652,13 +669,25 @@ async def process_lexicon_judging() -> None:
 
         batch = rows[:limit]
         titles = await db.select_vacancy_titles_for_skills(conn, skill_names=batch)
-        canonical_skills = await db.select_canonical_skill_names(conn)
+        # canonical_skills = await db.select_canonical_skill_names(conn)
 
+    similar = await select_similar_skills_for_candidates(batch)
+
+    # compiled_prompt = prompt.compile(
+    #     candidates=[
+    #         {'skill_name': name, 'titles': titles.get(name, [])} for name in batch
+    #     ],
+    #     canonical_skills=canonical_skills,
+    # )
     compiled_prompt = prompt.compile(
         candidates=[
-            {'skill_name': name, 'titles': titles.get(name, [])} for name in batch
-        ],
-        canonical_skills=canonical_skills,
+            {
+                'skill_name': name,
+                'titles': titles.get(name, []),
+                'similar_skills': similar[name],
+            }
+            for name in batch
+        ]
     )
     with propagate_attributes(prompt=prompt, trace_name=prompt.name):
         resp = await resources.llm.responses.create(
@@ -778,15 +807,9 @@ async def process_chunk_embedding() -> None:
         return
 
     batch = rows[:limit]
-    with propagate_attributes(trace_name='chunk-embed'):
-        resp = await resources.llm.embeddings.create(
-            model=model,
-            input=[row['content'] for row in batch],
-            dimensions=1536,
-        )
-    by_index = {item.index: item.embedding for item in resp.data}
-    if len(by_index) != len(batch):
-        raise RuntimeError('Chunk embedding. Unexpected embedding count!')
+    by_index = await embed_texts(
+        texts=[row['content'] for row in batch], trace_name='chunk-embed'
+    )
 
     update_items = [
         {
@@ -817,15 +840,9 @@ async def process_lexicon_embedding() -> None:
         return
 
     batch = rows[:limit]
-    with propagate_attributes(trace_name='lexicon-embed'):
-        resp = await resources.llm.embeddings.create(
-            model=model,
-            input=[row['expanded'] for row in batch],
-            dimensions=1536,
-        )
-    by_index = {item.index: item.embedding for item in resp.data}
-    if len(by_index) != len(batch):
-        raise RuntimeError('Lexicon embedding. Unexpected embedding count!')
+    by_index = await embed_texts(
+        texts=[row['expanded'] for row in batch], trace_name='lexicon-embed'
+    )
 
     update_items = [
         {
