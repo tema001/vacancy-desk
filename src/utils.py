@@ -191,9 +191,17 @@ async def parse_vacancy_page(body: str) -> ParsedPage:
     title = ld_json['title']
     seniority = seniority_from_title(title, years=exp_years)
 
+    org = ld_json.get('hiringOrganization')
+    if isinstance(org, dict):
+        company = org.get('name') or ''
+    elif isinstance(org, str) and org.lower() != 'confidential':
+        company = org
+    else:
+        company = ''
+
     page = FullParsedPage(
         status=VacancyStatus.active,
-        company=ld_json['hiringOrganization']['name'],
+        company=company,
         title=title,
         description=ld_json['description'],  # already not a html page
         location_str=geo.location_str,
