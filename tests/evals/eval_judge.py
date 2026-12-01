@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 from typing import TypedDict
 
-# import src.db as db
 from langfuse import propagate_attributes
 from langfuse.model import PromptClient
 from pydantic import ValidationError
@@ -32,12 +31,6 @@ async def request_judge(
     titles: dict[str, list[str]],
     similar: dict[str, list[str]],
 ) -> str:
-    # candidates = [
-    #     {'skill_name': name, 'titles': titles.get(name, [])} for name in batch
-    # ]
-    # compiled_prompt = prompt.compile(
-    #     candidates=candidates, canonical_skills=canonical_skills
-    # )
     candidates = [
         {
             'skill_name': name,
@@ -169,16 +162,12 @@ async def main() -> None:
         names = [case['skill_name'] for case in cases]
         titles = {case['skill_name']: case['titles'] for case in cases}
 
-        # async with resources.engine.connect() as conn:
-        #     canonical_skills = await db.select_canonical_skill_names(conn)
-
         # hide the candidates and the names expected as "new",
         # otherwise the judge finds them in the canonical list
         hidden = set(names)
         for case in cases:
             if case['verdict'] == JudgeVerdict.new and case['canonical']:
                 hidden.add(case['canonical'])
-        # canonical_skills = [name for name in canonical_skills if name not in hidden]
         similar = await select_similar_skills_for_candidates(names, exclude=list(hidden))
 
         prompt = resources.langfuse.get_prompt(PROMPT_NAME, label=PROMPT_LABEL)
