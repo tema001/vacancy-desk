@@ -745,18 +745,6 @@ async def select_vacancy_titles_for_skills(
     return result
 
 
-async def select_canonical_skill_names(conn: AsyncConnection) -> list[str]:
-    rows = await select_all(
-        conn,
-        stmt=(
-            sa.select(SkillLexicon.skill_name)
-            .where(SkillLexicon.status.is_(None))
-            .order_by(SkillLexicon.skill_name)
-        ),
-    )
-    return [row['skill_name'] for row in rows]
-
-
 async def select_similar_canonical_skills(
     conn: AsyncConnection,
     skill_name_norm: str,

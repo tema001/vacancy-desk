@@ -566,7 +566,6 @@ async def _alias_pending_skill(
 async def _accept_pending_skill(
     conn: AsyncConnection, original_name: str, canonical: str
 ) -> bool:
-    # row = await db.select_skill_by_norm(conn, normalize_skill_name(canonical))
     # the judge already normalized the name, so a near spelling is the same skill
     row = await db.select_skill_by_norm_or_similar(conn, normalize_skill_name(canonical))
     if row is None:
@@ -669,16 +668,9 @@ async def process_lexicon_judging() -> None:
 
         batch = rows[:limit]
         titles = await db.select_vacancy_titles_for_skills(conn, skill_names=batch)
-        # canonical_skills = await db.select_canonical_skill_names(conn)
 
     similar = await select_similar_skills_for_candidates(batch)
 
-    # compiled_prompt = prompt.compile(
-    #     candidates=[
-    #         {'skill_name': name, 'titles': titles.get(name, [])} for name in batch
-    #     ],
-    #     canonical_skills=canonical_skills,
-    # )
     compiled_prompt = prompt.compile(
         candidates=[
             {
